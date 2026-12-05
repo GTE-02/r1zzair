@@ -32,6 +32,10 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+!.env.example
+
+# local preview database fallback
+.r1zzair-local-db.json
 
 # vercel
 .vercel

@@ -1,36 +1,50 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# R1zzair — Roblox Airlines Booking & In-Game Check-In System
 
-## Getting Started
+Full-stack Roblox airline website (**Next.js + TypeScript + Tailwind CSS + Supabase**) paired with **Roblox Studio Luau scripts** for passport verification and automatic in-game boarding pass inventory delivery.
 
-First, run the development server:
+## Core Features
 
+1. **Roblox Account Linking (`/api/roblox/lookup`, `/api/roblox/verify`)**
+   - Looks up any real Roblox username via the official Roblox Users & Thumbnails APIs.
+   - Generates a one-time `R1ZZ-XXXX` verification code to verify ownership via the player's Roblox profile About/Bio (plus a configurable Quick Link mode for local development).
+2. **Flight Booking & Cabin Classes (`/`, `/api/tickets`)**
+   - **Economy Class (0 R$)**: Instant confirmation and boarding pass generation.
+   - **Business Class & First Class (Robux)**: Creates a `pending_payment` reservation and verifies ownership of your Roblox **Game Pass** via the Roblox Inventory API (`/api/tickets/[bookingRef]/confirm-robux`) — or receives a `MarketplaceService.ProcessReceipt` webhook from your game server (`/api/roblox/confirm-payment`).
+3. **In-Game Ticket Person + Passport Check-In (`roblox/` & `/api/roblox/checkin`)**
+   - Player equips their `Passport` tool in-game and interacts with the `TicketPerson` NPC (`ProximityPrompt`).
+   - `ServerScriptService/R1zzairCheckIn.server.lua` sends an authenticated `HttpService` request to `/api/roblox/checkin`.
+   - If the player has a confirmed ticket in **Supabase**, the server marks them `checked_in = true`, logs the check-in in `checkin_logs`, and drops a customized `R1zzairTicket` boarding pass tool directly into `player.Backpack` (their inventory).
+4. **Staff Portal & In-Game Simulator (`/admin`)**
+   - Passcode-protected operations console (default `r1zzair-staff-2026`, set via `ADMIN_PASSCODE`).
+   - Create flights, update boarding statuses, configure Business/First Game Pass IDs, view all Supabase bookings/audit logs, and test the exact `/api/roblox/checkin` flow interactively.
+
+---
+
+## Quick Start
+
+### 1. Install Dependencies
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+### 2. Configure Supabase & Environment Variables
+Copy `.env.example` to `.env.local`:
+```bash
+cp .env.example .env.local
+```
+Run the SQL schema in [`supabase/migrations/001_init.sql`](./supabase/migrations/001_init.sql) inside your **Supabase SQL Editor**, then fill in:
+- `NEXT_PUBLIC_SUPABASE_URL`
+- `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+- `SUPABASE_SERVICE_ROLE_KEY`
+- `ROBLOX_API_SECRET`
+- `ADMIN_PASSCODE`
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+*(Note: When Supabase env vars are not yet configured, the app automatically runs in `Local Preview` mode using `.r1zzair-local-db.json` so you can test every feature immediately.)*
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+### 3. Run Locally
+```bash
+npm run dev
+```
 
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+### 4. Connect Roblox Studio
+Follow [`roblox/README_ROBLOX_SETUP.md`](./roblox/README_ROBLOX_SETUP.md) to install the `Passport` tool, `TicketPerson` NPC, and Luau scripts inside your Roblox game.
