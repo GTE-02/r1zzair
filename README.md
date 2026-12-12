@@ -1,50 +1,32 @@
-# R1zzair — Roblox Airlines Booking & In-Game Check-In System
+# R1zz Air
 
-Full-stack Roblox airline website (**Next.js + TypeScript + Tailwind CSS + Supabase**) paired with **Roblox Studio Luau scripts** for passport verification and automatic in-game boarding pass inventory delivery.
+The R1zz Air website and in-game system for Roblox: flight search and booking, a Wizz-style checkout, **R1zz Points** (miles) shared between the website and the game, Business/First Class payments with Game Passes or Developer Products, and gate check-in with a Ticket Person NPC.
 
-## Core Features
+**Stack:** Next.js (App Router) + TypeScript + Supabase (Postgres) + Roblox Luau.
 
-1. **Roblox Account Linking (`/api/roblox/lookup`, `/api/roblox/verify`)**
-   - Looks up any real Roblox username via the official Roblox Users & Thumbnails APIs.
-   - Generates a one-time `R1ZZ-XXXX` verification code to verify ownership via the player's Roblox profile About/Bio (plus a configurable Quick Link mode for local development).
-2. **Flight Booking & Cabin Classes (`/`, `/api/tickets`)**
-   - **Economy Class (0 R$)**: Instant confirmation and boarding pass generation.
-   - **Business Class & First Class (Robux)**: Creates a `pending_payment` reservation and verifies ownership of your Roblox **Game Pass** via the Roblox Inventory API (`/api/tickets/[bookingRef]/confirm-robux`) — or receives a `MarketplaceService.ProcessReceipt` webhook from your game server (`/api/roblox/confirm-payment`).
-3. **In-Game Ticket Person + Passport Check-In (`roblox/` & `/api/roblox/checkin`)**
-   - Player equips their `Passport` tool in-game and interacts with the `TicketPerson` NPC (`ProximityPrompt`).
-   - `ServerScriptService/R1zzairCheckIn.server.lua` sends an authenticated `HttpService` request to `/api/roblox/checkin`.
-   - If the player has a confirmed ticket in **Supabase**, the server marks them `checked_in = true`, logs the check-in in `checkin_logs`, and drops a customized `R1zzairTicket` boarding pass tool directly into `player.Backpack` (their inventory).
-4. **Staff Portal & In-Game Simulator (`/admin`)**
-   - Passcode-protected operations console (default `r1zzair-staff-2026`, set via `ADMIN_PASSCODE`).
-   - Create flights, update boarding statuses, configure Business/First Game Pass IDs, view all Supabase bookings/audit logs, and test the exact `/api/roblox/checkin` flow interactively.
+## What it does
+- **Search & book** one-way flights on a rolling 45-day schedule (10 routes, generated automatically). All times are UTC.
+- **Sign in with Roblox**, no password: you prove it's you by pasting a one-time code into your Roblox *About* section.
+- **Cabins:** Economy (free), Premium Economy, Business and First. Paid cabins are **permanent Game Passes** (buy once, fly that cabin for life), or pay with R1zz Points, or a staff voucher.
+- **Investor / Investor Lite** memberships: monthly R1zz Points (claimed once a month) and lounge access in the game.
+- **R1zz Points**: 250 welcome points, earned on every check-in (website *or* game), spent on Business/First, with Silver/Gold/Platinum/Diamond tiers. The same balance shows on the game leaderboard.
+- **My Trips / Check-In / Flight Status**: seat map, cancel (miles refunded), online check-in, boarding pass.
+- **In game**: hold the Passport, use the Ticket Person prompt, receive a boarding pass tool and points.
+- **/admin**: flights and Game Pass IDs, bookings, points adjustments, vouchers, and an in-game check-in simulator.
 
----
+## Set up
+1. `npm install`
+2. Supabase SQL Editor: run, in order, `supabase/migrations/001_init.sql`, `002_hardening.sql`, `002b_miles_baseline.sql`, `003_r1zz_v2.sql`, `004_passes_premium_economy.sql`.
+3. `cp .env.example .env.local` and fill it in.
+4. `npm run dev` then open http://localhost:3000
+5. Roblox: follow [`roblox/README_ROBLOX_SETUP.md`](./roblox/README_ROBLOX_SETUP.md).
 
-## Quick Start
+In development the sign-in modal offers a *Skip verification* button and unpaid bookings can be confirmed with a test button. Both are disabled in production.
 
-### 1. Install Dependencies
-```bash
-npm install
-```
+## Deploy
+The app needs a Node host (Render, Vercel, Railway...). **GitHub Pages can't run it.** Set these environment variables: `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `ROBLOX_API_SECRET`, `SESSION_SECRET`, `ADMIN_PASSCODE`, Game Pass ids are entered in `/admin` -> Passes. Leave `ALLOW_QUICK_LINK` and `ALLOW_SANDBOX_PAYMENT` unset.
 
-### 2. Configure Supabase & Environment Variables
-Copy `.env.example` to `.env.local`:
-```bash
-cp .env.example .env.local
-```
-Run the SQL schema in [`supabase/migrations/001_init.sql`](./supabase/migrations/001_init.sql) inside your **Supabase SQL Editor**, then fill in:
-- `NEXT_PUBLIC_SUPABASE_URL`
-- `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-- `SUPABASE_SERVICE_ROLE_KEY`
-- `ROBLOX_API_SECRET`
-- `ADMIN_PASSCODE`
-
-*(Note: When Supabase env vars are not yet configured, the app automatically runs in `Local Preview` mode using `.r1zzair-local-db.json` so you can test every feature immediately.)*
-
-### 3. Run Locally
-```bash
-npm run dev
-```
-
-### 4. Connect Roblox Studio
-Follow [`roblox/README_ROBLOX_SETUP.md`](./roblox/README_ROBLOX_SETUP.md) to install the `Passport` tool, `TicketPerson` NPC, and Luau scripts inside your Roblox game.
+## Security notes
+- Database functions that change balances and bookings are callable only by the server (`service_role`), never by the public anon key.
+- Rate limiting is in memory per server instance: good against casual abuse; add your host's WAF for more.
+- Roblox Game Pass checks need the player's inventory to be public.

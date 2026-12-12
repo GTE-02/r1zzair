@@ -1,267 +1,185 @@
 --[[
-    R1zzair In-Game Check-In & Passport Verification Script
-    Place in: ServerScriptService/R1zzairCheckIn
+    Script named "R1zzairCheckIn"  (ServerScriptService)
 
-    Requirements in Roblox Studio:
-    1. Game Settings -> Security -> Enable "Allow HTTP Requests"
-    2. ReplicatedStorage -> RemoteEvent named "R1zzairCheckInNotify" (auto-created if missing)
-    3. ServerStorage -> Tool named "R1zzairTicket" (or auto-generated fallback Tool if missing)
-    4. StarterPack -> Tool named "Passport"
-    5. Workspace -> Model/NPC named "TicketPerson" containing a ProximityPrompt
+    Player holds the Passport and uses the TicketPerson's prompt:
+      1. Calls your website  POST /api/roblox/checkin
+      2. If they have a paid, confirmed booking: marks them checked in, awards R1zz Points
+         (once per booking), and puts a boarding pass Tool in their Backpack.
 ]]
-
-local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local ServerStorage = game:GetService("ServerStorage")
+local Workspace = game:GetService("Workspace")
 
--- ==========================================
--- CONFIGURATION (UPDATE THESE TWO VALUES)
--- ==========================================
-local API_BASE_URL = "https://your-r1zzair-domain.vercel.app" -- e.g. https://r1zzair.vercel.app
-local ROBLOX_API_SECRET = "change-me-to-a-strong-random-secret" -- Must match ROBLOX_API_SECRET on your website
-local FLIGHT_FILTER = "" -- Optional: set to e.g. "RZ101" for a specific gate, or "" to check any active booking
-local REQUIRE_PASSPORT_EQUIPPED = true -- Player must be holding Passport tool (or set false to allow in Backpack)
--- ==========================================
+local Api = require(script.Parent:WaitForChild("R1zzairApi"))
+local Config = require(script.Parent:WaitForChild("R1zzairConfig"))
 
--- Ensure RemoteEvent exists
-local notifyEvent = ReplicatedStorage:FindFirstChild("R1zzairCheckInNotify")
+-- Tells the player's screen to show a message (the client script below listens)
+local notifyEvent = ReplicatedStorage:FindFirstChild("R1zzairNotify")
 if not notifyEvent then
 	notifyEvent = Instance.new("RemoteEvent")
-	notifyEvent.Name = "R1zzairCheckInNotify"
+	notifyEvent.Name = "R1zzairNotify"
 	notifyEvent.Parent = ReplicatedStorage
 end
 
 local CABIN_COLORS = {
-	economy = Color3.fromRGB(56, 189, 248),  -- Sky Blue
-	business = Color3.fromRGB(99, 102, 241), -- Indigo
-	first = Color3.fromRGB(245, 158, 11),    -- Champagne Gold
+	economy = Color3.fromRGB(137, 77, 244),
+	business = Color3.fromRGB(46, 10, 115),
+	first = Color3.fromRGB(212, 175, 55),
 }
 
-local function playerHasPassport(player: Player): boolean
-	local character = player.Character
-	if character then
-		local equipped = character:FindFirstChild("Passport")
-		if equipped and equipped:IsA("Tool") then
-			return true
-		end
-	end
+local busy: { [number]: boolean } = {}
 
-	if not REQUIRE_PASSPORT_EQUIPPED then
-		local backpack = player:FindFirstChildOfClass("Backpack")
-		if backpack and backpack:FindFirstChild("Passport") then
-			return true
-		end
-	end
-
-	return false
+local function notify(player: Player, title: string, text: string)
+	notifyEvent:FireClient(player, title, text)
 end
 
-local function createFallbackTicketTool(): Tool
+local function giveBoardingPass(player: Player, ticket)
+	-- Remove any old boarding pass so they only carry the current one
+	for _, container in { player:FindFirstChild("Backpack"), player.Character } do
+		if container then
+			for _, child in container:GetChildren() do
+				if child:IsA("Tool") and child:GetAttribute("R1zzBoardingPass") then
+					child:Destroy()
+				end
+			end
+		end
+	end
+
 	local tool = Instance.new("Tool")
 	tool.Name = "R1zzairTicket"
-	tool.RequiresHandle = true
+	tool.ToolTip = string.format("%s  %s to %s  Seat %s", ticket.flightNumber, ticket.origin, ticket.destination, ticket.seatNumber)
 	tool.CanBeDropped = false
+	tool.RequiresHandle = true
+	tool:SetAttribute("R1zzBoardingPass", true)
+	tool:SetAttribute("BookingRef", ticket.bookingRef)
+	tool:SetAttribute("FlightNumber", ticket.flightNumber)
+	tool:SetAttribute("Origin", ticket.origin)
+	tool:SetAttribute("Destination", ticket.destination)
+	tool:SetAttribute("Seat", ticket.seatNumber)
+	tool:SetAttribute("Cabin", ticket.cabinClass)
+	tool:SetAttribute("Gate", ticket.gate)
+	tool:SetAttribute("Passenger", ticket.passenger)
 
 	local handle = Instance.new("Part")
 	handle.Name = "Handle"
-	handle.Size = Vector3.new(0.8, 0.08, 1.4)
+	handle.Size = Vector3.new(1.1, 0.1, 2.2)
+	handle.Color = CABIN_COLORS[ticket.cabinClass] or CABIN_COLORS.economy
 	handle.Material = Enum.Material.SmoothPlastic
-	handle.Color = Color3.fromRGB(56, 189, 248)
+	handle.CanCollide = false
 	handle.Parent = tool
 
 	local gui = Instance.new("SurfaceGui")
-	gui.Name = "BoardingPassGui"
 	gui.Face = Enum.NormalId.Top
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	gui.PixelsPerStud = 50
 	gui.Parent = handle
 
 	local label = Instance.new("TextLabel")
-	label.Name = "TicketText"
 	label.Size = UDim2.fromScale(1, 1)
 	label.BackgroundTransparency = 1
+	label.TextColor3 = Color3.new(1, 1, 1)
 	label.TextScaled = true
 	label.Font = Enum.Font.GothamBold
-	label.TextColor3 = Color3.new(1, 1, 1)
-	label.Text = "R1ZZAIR"
+	label.Text = string.format("R1ZZ AIR\n%s\n%s > %s\nSEAT %s\nGATE %s", ticket.flightNumber, ticket.origin, ticket.destination, ticket.seatNumber, ticket.gate)
 	label.Parent = gui
 
-	return tool
+	tool.Parent = player:WaitForChild("Backpack")
 end
 
-local function giveTicketToInventory(player: Player, ticketData)
-	local backpack = player:FindFirstChildOfClass("Backpack")
-	if not backpack then return end
-
-	-- Avoid duplicate tickets for the same booking reference
-	for _, item in ipairs(backpack:GetChildren()) do
-		if item:IsA("Tool") and item:GetAttribute("BookingRef") == ticketData.bookingRef then
-			return
-		end
-	end
-	if player.Character then
-		for _, item in ipairs(player.Character:GetChildren()) do
-			if item:IsA("Tool") and item:GetAttribute("BookingRef") == ticketData.bookingRef then
-				return
-			end
-		end
-	end
-
-	local template = ServerStorage:FindFirstChild("R1zzairTicket")
-	local ticketTool: Tool
-	if template and template:IsA("Tool") then
-		ticketTool = template:Clone()
-	else
-		ticketTool = createFallbackTicketTool()
-	end
-
-	local cabinUpper = string.upper(tostring(ticketData.cabinClass or "economy"))
-	ticketTool.Name = string.format("[%s] %s (%s)", cabinUpper, ticketData.flightNumber, ticketData.seat)
-	ticketTool.ToolTip = string.format(
-		"R1zzair %s | %s -> %s | Seat %s | Gate %s | Ref: %s",
-		cabinUpper,
-		ticketData.originCode,
-		ticketData.destinationCode,
-		ticketData.seat,
-		ticketData.gate,
-		ticketData.bookingRef
-	)
-
-	-- Stamp attributes so gate scanners / cabin crew scripts can verify seat & class
-	ticketTool:SetAttribute("BookingRef", ticketData.bookingRef)
-	ticketTool:SetAttribute("FlightNumber", ticketData.flightNumber)
-	ticketTool:SetAttribute("CabinClass", ticketData.cabinClass)
-	ticketTool:SetAttribute("Seat", ticketData.seat)
-	ticketTool:SetAttribute("Gate", ticketData.gate)
-	ticketTool:SetAttribute("Route", ticketData.originCode .. " -> " .. ticketData.destinationCode)
-	ticketTool:SetAttribute("Passenger", ticketData.passengerName)
-
-	local handle = ticketTool:FindFirstChild("Handle")
-	if handle and handle:IsA("BasePart") then
-		handle.Color = CABIN_COLORS[ticketData.cabinClass] or CABIN_COLORS.economy
-		local surfaceGui = handle:FindFirstChild("BoardingPassGui")
-		if surfaceGui then
-			local label = surfaceGui:FindFirstChild("TicketText")
-			if label and label:IsA("TextLabel") then
-				label.Text = string.format(
-					"R1ZZAIR\n%s\n%s -> %s\nSEAT %s\n%s",
-					cabinUpper,
-					ticketData.originCode,
-					ticketData.destinationCode,
-					ticketData.seat,
-					ticketData.bookingRef
-				)
-			end
-		end
-	end
-
-	ticketTool.Parent = backpack
+local function hasPassport(player: Player): boolean
+	local character = player.Character
+	return character ~= nil and character:FindFirstChild("Passport") ~= nil
 end
 
-local debounceMap: { [number]: boolean } = {}
+local function onTriggered(player: Player)
+	if busy[player.UserId] then
+		return
+	end
+	busy[player.UserId] = true
 
-local function handleCheckIn(player: Player, agentName: string)
-	if debounceMap[player.UserId] then return end
-	debounceMap[player.UserId] = true
-
-	task.delay(3, function()
-		debounceMap[player.UserId] = nil
-	end)
-
-	-- Step 1: Check Passport
-	if not playerHasPassport(player) then
-		notifyEvent:FireClient(player, {
-			ok = false,
-			title = "Passport Required",
-			message = "Please hold your Passport tool in your hand before speaking to the Ticket Person.",
-		})
+	if Config.REQUIRE_PASSPORT and not hasPassport(player) then
+		notify(player, "Passport needed", "Hold your Passport in your hand, then talk to me again.")
+		busy[player.UserId] = nil
 		return
 	end
 
-	notifyEvent:FireClient(player, {
-		ok = true,
-		pending = true,
-		title = "Checking R1zzair System...",
-		message = "Inspecting your Passport and verifying your R1zzair reservation...",
-	})
-
-	-- Step 2: Query R1zzair Website + Supabase Backend
-	local payload = HttpService:JSONEncode({
+	local result = Api.request("POST", "/api/roblox/checkin", {
 		robloxUserId = player.UserId,
 		username = player.Name,
-		flightNumber = FLIGHT_FILTER ~= "" and FLIGHT_FILTER or nil,
-		agentName = agentName,
+		agentName = "Gate Ticket Person",
 	})
 
-	local ok, response = pcall(function()
-		return HttpService:RequestAsync({
-			Url = API_BASE_URL .. "/api/roblox/checkin",
-			Method = "POST",
-			Headers = {
-				["Content-Type"] = "application/json",
-				["x-api-key"] = ROBLOX_API_SECRET,
-			},
-			Body = payload,
-		})
-	end)
-
-	if not ok or not response then
-		notifyEvent:FireClient(player, {
-			ok = false,
-			title = "Check-In Offline",
-			message = "Could not reach R1zzair reservation servers. Please try again shortly.",
-		})
+	if not result.success or not result.data then
+		warn("[R1zz Air] Check-in request failed: " .. tostring(result.error))
+		notify(player, "Check-in unavailable", "We couldn't reach R1zz Air right now. Please try again in a moment.")
+		busy[player.UserId] = nil
 		return
 	end
 
-	local decodedOk, data = pcall(function()
-		return HttpService:JSONDecode(response.Body)
-	end)
-
-	if not decodedOk or type(data) ~= "table" then
-		notifyEvent:FireClient(player, {
-			ok = false,
-			title = "Check-In Error",
-			message = "Unexpected response from R1zzair servers.",
-		})
-		return
-	end
-
+	local data = result.data
 	if data.ok and data.ticket then
-		-- Step 3: Put Ticket into Player Inventory!
-		giveTicketToInventory(player, data.ticket)
-		notifyEvent:FireClient(player, {
-			ok = true,
-			title = "Ticket Confirmed & Issued!",
-			message = data.message,
-			ticket = data.ticket,
-		})
+		giveBoardingPass(player, data.ticket)
+		if data.miles and typeof(data.miles.balance) == "number" then
+			player:SetAttribute("R1zzPoints", data.miles.balance)
+		end
+		local text = data.message
+		if data.milesAwarded and data.milesAwarded > 0 then
+			text = text .. string.format(" (+%d R1zz Points)", data.milesAwarded)
+		end
+		notify(player, "Checked in", text)
 	else
-		notifyEvent:FireClient(player, {
-			ok = false,
-			title = data.code == "PAYMENT_REQUIRED" and "Robux Payment Required" or "No Confirmed Ticket",
-			message = data.message or data.error or "Unable to check in.",
-		})
+		notify(player, "Can't check in", tostring(data.message or "No booking found."))
 	end
-end
 
--- Attach to any TicketPerson NPCs in Workspace
-local function hookTicketPerson(model: Instance)
-	local prompt = model:FindFirstChildWhichIsA("ProximityPrompt", true)
-	if not prompt then return end
-	prompt.Triggered:Connect(function(player)
-		handleCheckIn(player, model.Name)
+	task.delay(3, function()
+		busy[player.UserId] = nil
 	end)
 end
 
-for _, obj in ipairs(workspace:GetDescendants()) do
-	if obj.Name == "TicketPerson" then
-		hookTicketPerson(obj)
+local function setupPrompt(model: Instance)
+	local part: BasePart? = nil
+	if model:IsA("BasePart") then
+		part = model
+	elseif model:IsA("Model") then
+		part = model.PrimaryPart or model:FindFirstChild("HumanoidRootPart") or model:FindFirstChildWhichIsA("BasePart", true)
 	end
+	if not part then
+		warn("[R1zz Air] TicketPerson has no part to attach a prompt to.")
+		return
+	end
+
+	local prompt = part:FindFirstChildOfClass("ProximityPrompt")
+	if not prompt then
+		prompt = Instance.new("ProximityPrompt")
+		prompt.ActionText = "Check in"
+		prompt.ObjectText = "R1zz Air Ticket Person"
+		prompt.HoldDuration = 0.4
+		prompt.MaxActivationDistance = 10
+		prompt.RequiresLineOfSight = false
+		prompt.Parent = part
+	end
+	prompt.Triggered:Connect(onTriggered)
 end
 
-workspace.DescendantAdded:Connect(function(obj)
-	if obj.Name == "TicketPerson" then
-		task.wait(0.1)
-		hookTicketPerson(obj)
-	end
+local function findTicketPerson()
+	return Workspace:FindFirstChild(Config.TICKET_PERSON_NAME, true)
+end
+
+local existing = findTicketPerson()
+if existing then
+	setupPrompt(existing)
+else
+	local connection
+	connection = Workspace.DescendantAdded:Connect(function(descendant)
+		if descendant.Name == Config.TICKET_PERSON_NAME then
+			connection:Disconnect()
+			task.wait(0.5)
+			setupPrompt(descendant)
+		end
+	end)
+	warn("[R1zz Air] Waiting for a model named '" .. Config.TICKET_PERSON_NAME .. "' in Workspace.")
+end
+
+Players.PlayerRemoving:Connect(function(player)
+	busy[player.UserId] = nil
 end)

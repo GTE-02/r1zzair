@@ -1,53 +1,40 @@
 import crypto from "crypto";
-import { NextRequest, NextResponse } from "next/server";
-import { upsertRobloxLink } from "@/lib/db";
+import { NextRequest } from "next/server";
+import { ApiError, fail, ok } from "@/lib/api";
+import { getClientIp, rateLimitHit } from "@/lib/rate-limit";
+import { upsertRobloxLink } from "@/lib/repo";
 import { lookupRobloxUserByUsername } from "@/lib/roblox";
 
 export async function POST(req: NextRequest) {
   try {
+    if (rateLimitHit(`lookup:${getClientIp(req)}`, 20, 10 * 60 * 1000)) {
+      throw new ApiError("Too many lookups. Please wait a few minutes and try again.", 429);
+    }
     const body = (await req.json()) as { username?: string };
     const username = body.username?.trim();
-
     if (!username || username.length < 3 || username.length > 20) {
-      return NextResponse.json(
-        { error: "Please enter a valid Roblox username (3-20 characters)." },
-        { status: 400 }
-      );
+      throw new ApiError("Please enter a valid Roblox username (3-20 characters).");
     }
-
     const user = await lookupRobloxUserByUsername(username);
-    if (!user) {
-      return NextResponse.json(
-        { error: `Roblox user "${username}" was not found.` },
-        { status: 404 }
-      );
-    }
-
-    const codeNum = crypto.randomInt(1000, 9999);
-    const verificationCode = `R1ZZ-${codeNum}`;
+    if (!user) throw new ApiError(`We couldn't find a Roblox user called "${username}".`, 404);
 
     const link = await upsertRobloxLink({
       roblox_user_id: user.userId,
       username: user.username,
       display_name: user.displayName,
       avatar_url: user.avatarUrl,
-      verification_code: verificationCode,
-      verified: false,
+      verification_code: `R1ZZ-${crypto.randomInt(100000, 999999)}`,
     });
-
-    return NextResponse.json({
+    return ok({
       user: {
         robloxUserId: link.roblox_user_id,
         username: link.username,
         displayName: link.display_name,
         avatarUrl: link.avatar_url,
         verificationCode: link.verification_code,
-        verified: link.verified,
       },
     });
-  } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Failed to look up Roblox user.";
-    return NextResponse.json({ error: message }, { status: 500 });
+  } catch (e) {
+    return fail(e);
   }
 }
