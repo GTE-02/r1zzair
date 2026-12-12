@@ -1,68 +1,52 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
+import { ApiError, fail, ok } from "@/lib/api";
 import { isRobloxServerAuthorized } from "@/lib/auth";
-import { performRobloxCheckIn } from "@/lib/db";
+import { checkInFromGame } from "@/lib/repo";
 
 /**
- * Called by the Roblox Game Server (Ticket Person NPC + Passport Check-In Script)
+ * Called by the Roblox game (ProximityPrompt on the TicketPerson NPC).
  * Headers: x-api-key: <ROBLOX_API_SECRET>
- * Body: { robloxUserId: number, username?: string, flightNumber?: string, agentName?: string }
+ * Body: { robloxUserId, username?, flightNumber?, agentName? }
  */
 export async function POST(req: NextRequest) {
-  if (!isRobloxServerAuthorized(req)) {
-    return NextResponse.json(
-      { ok: false, error: "Unauthorized Roblox server key." },
-      { status: 401 }
-    );
-  }
-
   try {
-    const body = (await req.json()) as {
-      robloxUserId?: number | string;
-      username?: string;
-      flightNumber?: string;
-      agentName?: string;
-    };
-
+    if (!isRobloxServerAuthorized(req)) throw new ApiError("Unauthorized Roblox server key.", 401);
+    const body = (await req.json()) as { robloxUserId?: number | string; username?: string; flightNumber?: string; agentName?: string };
     const robloxUserId = Number(body.robloxUserId);
-    if (!robloxUserId || Number.isNaN(robloxUserId)) {
-      return NextResponse.json(
-        { ok: false, error: "Valid robloxUserId is required." },
-        { status: 400 }
-      );
-    }
+    if (!robloxUserId || Number.isNaN(robloxUserId)) throw new ApiError("robloxUserId is required.");
 
-    const result = await performRobloxCheckIn({
+    const out = await checkInFromGame({
       robloxUserId,
       username: body.username,
       flightNumber: body.flightNumber,
-      agentName: body.agentName,
+      agent: body.agentName,
     });
-
-    return NextResponse.json({
-      ok: result.ok,
-      code: result.code,
-      message: result.message,
-      ticket: result.ticket
+    const t = out.ticket;
+    return ok({
+      ok: out.ok,
+      code: out.code,
+      message: out.message,
+      milesAwarded: out.milesAwarded ?? 0,
+      miles: out.account ?? null,
+      ticket: t
         ? {
-            bookingRef: result.ticket.booking_ref,
-            flightNumber: result.ticket.flight.flight_number,
-            originCode: result.ticket.flight.origin_code,
-            originCity: result.ticket.flight.origin_city,
-            destinationCode: result.ticket.flight.destination_code,
-            destinationCity: result.ticket.flight.destination_city,
-            gate: result.ticket.flight.gate,
-            terminal: result.ticket.flight.terminal,
-            seat: result.ticket.seat_number,
-            cabinClass: result.ticket.cabin_class,
-            departureTime: result.ticket.flight.departure_time,
-            passengerName: result.ticket.roblox_username,
-            status: result.ticket.status,
+            bookingRef: t.booking_ref,
+            flightNumber: t.flight.flight_number,
+            origin: t.flight.origin_code,
+            originCity: t.flight.origin_city,
+            destination: t.flight.destination_code,
+            destinationCity: t.flight.destination_city,
+            departureTime: t.flight.departure_time,
+            gate: t.flight.gate,
+            terminal: t.flight.terminal,
+            cabinClass: t.cabin_class,
+            seatNumber: t.seat_number,
+            passenger: t.roblox_username,
+            status: t.status,
           }
         : null,
     });
-  } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Check-in server error.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+  } catch (e) {
+    return fail(e);
   }
 }

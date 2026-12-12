@@ -1,33 +1,15 @@
-import { NextRequest, NextResponse } from "next/server";
-import { isAdminAuthorized } from "@/lib/auth";
-import {
-  getStorageMode,
-  listAllTickets,
-  listCheckInLogs,
-  listFlights,
-} from "@/lib/db";
+import { NextRequest } from "next/server";
+import { fail, ok } from "@/lib/api";
+import { requireAdmin } from "@/lib/guard";
+import { listPasses } from "@/lib/memberships";
+import { adminOverview } from "@/lib/repo";
 
 export async function GET(req: NextRequest) {
-  if (!isAdminAuthorized(req)) {
-    return NextResponse.json({ error: "Invalid staff passcode." }, { status: 401 });
-  }
-
   try {
-    const [flights, tickets, logs] = await Promise.all([
-      listFlights(),
-      listAllTickets(),
-      listCheckInLogs(),
-    ]);
-
-    return NextResponse.json({
-      storageMode: getStorageMode(),
-      flights,
-      tickets,
-      logs,
-    });
-  } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Failed to load admin overview.";
-    return NextResponse.json({ error: message }, { status: 500 });
+    requireAdmin(req);
+    const [overview, passes] = await Promise.all([adminOverview(), listPasses()]);
+    return ok({ ...overview, passes });
+  } catch (e) {
+    return fail(e);
   }
 }

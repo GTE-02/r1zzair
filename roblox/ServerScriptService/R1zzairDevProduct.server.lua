@@ -1,27 +1,28 @@
 --[[
-    Optional: R1zzair In-Game Developer Product Payment Webhook
-    Place in: ServerScriptService/R1zzairDevProduct
+    Script named "R1zzairDevProduct"  (ServerScriptService)  -  OPTIONAL
 
-    Use this ONLY if you prefer players to pay for Business / First Class
-    via an in-game Developer Product instead of a Website Game Pass.
+    Pay-PER-TICKET Business / First Class with a Developer Product (a Game Pass is owned
+    forever, so one purchase would unlock every future booking).
+
+    Player flow:
+      1. Book Business/First on the website (this creates a booking waiting for payment).
+      2. Buy the matching Developer Product in your game.
+      3. This script confirms THAT cabin's waiting booking.
+
+    If they buy before booking, the website replies with an error, we return NotProcessedYet,
+    and Roblox retries (for example when they rejoin) until a matching booking exists.
+
+    A game can only have ONE ProcessReceipt callback. If you sell other products, merge this in.
 ]]
-
-local HttpService = game:GetService("HttpService")
 local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 
-local API_BASE_URL = "https://your-r1zzair-domain.vercel.app"
-local ROBLOX_API_SECRET = "change-me-to-a-strong-random-secret"
-
--- Map your Developer Product IDs to Robux prices
-local PRODUCT_PRICES = {
-	[123456789] = 250, -- Business Class Dev Product ID
-	[987654321] = 650, -- First Class Dev Product ID
-}
+local Api = require(script.Parent:WaitForChild("R1zzairApi"))
+local Config = require(script.Parent:WaitForChild("R1zzairConfig"))
 
 MarketplaceService.ProcessReceipt = function(receiptInfo)
-	local robuxPaid = PRODUCT_PRICES[receiptInfo.ProductId]
-	if not robuxPaid then
+	local product = Config.PRODUCTS[receiptInfo.ProductId]
+	if not product then
 		return Enum.ProductPurchaseDecision.NotProcessedYet
 	end
 
@@ -30,25 +31,21 @@ MarketplaceService.ProcessReceipt = function(receiptInfo)
 		return Enum.ProductPurchaseDecision.NotProcessedYet
 	end
 
-	local ok, response = pcall(function()
-		return HttpService:RequestAsync({
-			Url = API_BASE_URL .. "/api/roblox/confirm-payment",
-			Method = "POST",
-			Headers = {
-				["Content-Type"] = "application/json",
-				["x-api-key"] = ROBLOX_API_SECRET,
-			},
-			Body = HttpService:JSONEncode({
-				robloxUserId = receiptInfo.PlayerId,
-				receiptId = receiptInfo.PurchaseId,
-				robuxPaid = robuxPaid,
-			}),
-		})
-	end)
+	local result = Api.request("POST", "/api/roblox/confirm-payment", {
+		robloxUserId = receiptInfo.PlayerId,
+		receiptId = tostring(receiptInfo.PurchaseId),
+		cabinClass = product.cabinClass,
+		robuxPaid = product.robux,
+	})
 
-	if ok and response and response.Success then
+	if result.success then
+		local notifyEvent = game:GetService("ReplicatedStorage"):FindFirstChild("R1zzairNotify")
+		if notifyEvent then
+			notifyEvent:FireClient(player, "Payment received", "Your " .. product.cabinClass .. " booking is confirmed. Check in at the Ticket Person.")
+		end
 		return Enum.ProductPurchaseDecision.PurchaseGranted
 	end
 
+	warn(string.format("[R1zz Air] confirm-payment not accepted (%s): %s", tostring(result.status), tostring(result.error)))
 	return Enum.ProductPurchaseDecision.NotProcessedYet
 end

@@ -1,9 +1,10 @@
-import { BookingExperience } from "@/components/BookingExperience";
-import { listFlights } from "@/lib/db";
+import { Shell } from "@/components/Shell";
+import { Home } from "@/components/Home";
 
-export const dynamic = "force-dynamic";
-
-export default async function HomePage() {
-  const flights = await listFlights();
-  return <BookingExperience initialFlights={flights} />;
+export default function Page() {
+  return (
+    <Shell>
+      <Home />
+    </Shell>
+  );
 }

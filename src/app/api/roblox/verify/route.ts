@@ -1,72 +1,40 @@
-import { NextRequest, NextResponse } from "next/server";
-import { getRobloxLinkByUserId, markRobloxLinkVerified } from "@/lib/db";
-import { fetchRobloxUserProfile } from "@/lib/roblox";
+import { NextRequest } from "next/server";
+import { ApiError, fail, ok } from "@/lib/api";
+import { allowQuickLink } from "@/lib/flags";
+import { getClientIp, rateLimitHit } from "@/lib/rate-limit";
+import { ensureAccount, getRobloxLink, markRobloxLinkVerified } from "@/lib/repo";
+import { fetchRobloxProfileDescription } from "@/lib/roblox";
 import { setLinkedSession } from "@/lib/session";
 
 export async function POST(req: NextRequest) {
   try {
-    const body = (await req.json()) as {
-      robloxUserId?: number;
-      mode?: "bio" | "quick";
-    };
-
+    if (rateLimitHit(`verify:${getClientIp(req)}`, 30, 10 * 60 * 1000)) {
+      throw new ApiError("Too many attempts. Please wait a few minutes and try again.", 429);
+    }
+    const body = (await req.json()) as { robloxUserId?: number; mode?: "bio" | "quick"; remember?: boolean };
     const robloxUserId = Number(body.robloxUserId);
-    if (!robloxUserId || Number.isNaN(robloxUserId)) {
-      return NextResponse.json(
-        { error: "Valid robloxUserId is required." },
-        { status: 400 }
-      );
-    }
+    if (!robloxUserId || Number.isNaN(robloxUserId)) throw new ApiError("Please look up your Roblox username first.");
 
-    const link = await getRobloxLinkByUserId(robloxUserId);
-    if (!link) {
-      return NextResponse.json(
-        { error: "Please look up your Roblox username first." },
-        { status: 404 }
-      );
-    }
+    const link = await getRobloxLink(robloxUserId);
+    if (!link) throw new ApiError("Please look up your Roblox username first.", 404);
 
-    const mode = body.mode || "bio";
-    const isProd = process.env.NODE_ENV === "production";
-    const allowQuickLink =
-      process.env.NEXT_PUBLIC_ALLOW_QUICK_LINK === "true" || !isProd;
-
-    if (mode === "quick") {
-      if (!allowQuickLink) {
-        return NextResponse.json(
-          {
-            error:
-              "Quick link is disabled in production. Please verify using your Roblox profile bio.",
-          },
-          { status: 403 }
-        );
+    if (body.mode === "quick") {
+      // Skips ownership proof: development only unless ALLOW_QUICK_LINK=true on the server.
+      if (!allowQuickLink()) {
+        throw new ApiError("Quick sign-in is disabled. Please verify with your Roblox profile About section.", 403);
       }
     } else {
-      const profile = await fetchRobloxUserProfile(robloxUserId);
-      if (!profile) {
-        return NextResponse.json(
-          { error: "Unable to fetch Roblox profile right now." },
-          { status: 502 }
-        );
-      }
-
-      if (!profile.description.includes(link.verification_code)) {
-        return NextResponse.json(
-          {
-            error: `Verification code "${link.verification_code}" was not found in your Roblox profile About/Bio yet. Save your Roblox bio and try again.`,
-          },
-          { status: 400 }
+      const description = await fetchRobloxProfileDescription(robloxUserId);
+      if (description === null) throw new ApiError("Roblox isn't responding right now. Please try again.", 502);
+      if (!description.includes(link.verification_code)) {
+        throw new ApiError(
+          `We couldn't find ${link.verification_code} in your Roblox About section yet. Save your profile and try again.`
         );
       }
     }
 
     const updated = await markRobloxLinkVerified(robloxUserId);
-    if (!updated) {
-      return NextResponse.json(
-        { error: "Could not mark Roblox account verified." },
-        { status: 500 }
-      );
-    }
+    if (!updated) throw new ApiError("Could not finish signing you in. Please try again.", 500);
 
     const session = {
       robloxUserId: updated.roblox_user_id,
@@ -75,13 +43,10 @@ export async function POST(req: NextRequest) {
       avatarUrl: updated.avatar_url,
       verified: true,
     };
-
-    await setLinkedSession(session);
-
-    return NextResponse.json({ session });
-  } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Failed to verify Roblox account.";
-    return NextResponse.json({ error: message }, { status: 500 });
+    const account = await ensureAccount(session);
+    await setLinkedSession(session, Boolean(body.remember));
+    return ok({ session, account });
+  } catch (e) {
+    return fail(e);
   }
 }
