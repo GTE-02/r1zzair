@@ -35,6 +35,12 @@ export async function POST(req: NextRequest) {
     if (flight.effective_status === "cancelled" || flight.effective_status === "departed") {
       throw new ApiError(`Flight ${flight.flight_number} is ${flight.effective_status} and can't be booked.`, 409);
     }
+    if (!flight.bookable) {
+      throw new ApiError(`Booking for ${flight.flight_number} opens on the day of the flight.`, 409, "BOOKING_NOT_OPEN");
+    }
+    if (flight.availability[body.cabin] <= 0) {
+      throw new ApiError("That cabin is sold out or isn't offered on this flight.", 409);
+    }
     await ensureAccount(session);
     const extras: Record<string, boolean> = {};
     for (const k of ["priority", "bag", "protection", "carbon"]) if (body.extras?.[k]) extras[k] = true;

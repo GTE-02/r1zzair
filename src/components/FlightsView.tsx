@@ -2,7 +2,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { api, writeDraft } from "@/lib/client";
-import { fmtDateLong, fmtDayChip, fmtDuration, fmtTime12, miles as milesText, robux as robuxText } from "@/lib/format";
+import { fmtDateLong, fmtDateShort, fmtDayChip, fmtDuration, fmtTime12, miles as milesText, robux as robuxText } from "@/lib/format";
 import { CABINS, CABIN_LABEL } from "@/lib/types";
 import type { CabinClass, DaySummary, FlightView } from "@/lib/types";
 import {
@@ -80,7 +80,7 @@ export function FlightsView() {
                 className={`day${d.date === date ? " sel" : ""}${!d.hasFlights || d.soldOut ? " dim" : ""}`}
                 disabled={d.date < new Date().toISOString().slice(0, 10)} onClick={() => pickDay(d.date)}>
                 <small>{fmtDayChip(d.date)}</small>
-                <strong>{!d.hasFlights ? "No flights" : d.soldOut ? "Sold out" : `from ${d.fromRobux} Robux`}</strong>
+                <strong>{!d.hasFlights ? "No flights" : d.soldOut ? "Sold out" : d.notOpen ? "Opens that day" : `from ${d.fromRobux} Robux`}</strong>
               </button>
             ))}
           </div>
@@ -89,6 +89,7 @@ export function FlightsView() {
         {withMiles && (
           <div className="notice"><IconInfo size={18} /> You&apos;re searching with R1zz Points. Miles prices are shown on every fare.</div>
         )}
+        <div className="notice"><IconInfo size={18} /> Flights can only be booked on the day they operate. Future flights are shown so you can plan, and open at 00:00 UTC on the day.</div>
 
         <div className="toolbar">
           <button className="select" onClick={() => setSort((s) => (s === "time" ? "price" : "time"))}>
@@ -162,6 +163,11 @@ export function FlightsView() {
                       );
                     })}
                   </div>
+                  {!f.bookable && !closed && (
+                    <div className="alert info" style={{ marginTop: 0 }}>
+                      <IconInfo size={18} /> Booking for {f.flight_number} opens on {fmtDateShort(f.opens_at)} (00:00 UTC) and closes at departure.
+                    </div>
+                  )}
                   <div className={`fare-card${f.availability[selected] === 0 ? " sold" : ""}`}>
                     <div className="fh">
                       <IconSeat size={20} />
@@ -175,9 +181,9 @@ export function FlightsView() {
                         <li><IconPlane size={14} /> Earn R1zz Points at check-in</li>
                         {price(f, selected) > 0 && <li><IconShield size={14} /> One-time permanent pass: fly this cabin for life</li>}
                       </ul>
-                      <button className="btn btn-primary btn-block mt-16" disabled={f.availability[selected] === 0}
+                      <button className="btn btn-primary btn-block mt-16" disabled={f.availability[selected] === 0 || !f.bookable}
                         onClick={() => select(f, selected)}>
-                        {f.availability[selected] === 0 ? "Sold out" : "Select Standard"}
+                        {f.availability[selected] === 0 ? (f.cabins_offered.includes(selected) ? "Sold out" : "Not offered") : !f.bookable ? "Opens on flight day" : "Select Standard"}
                       </button>
                     </div>
                   </div>

@@ -41,12 +41,18 @@ export interface Flight {
   first_devproduct_id: number | null;
   status: FlightStatus;
   total_seats: number;
+  source: "manual" | "auto" | "import";
+  booking_opens_at: string | null;
+  cabins_offered: CabinClass[];
   created_at: string;
 }
 
 /** A flight as sent to the browser: live status, duration and seats left per cabin. */
 export interface FlightView extends Flight {
   effective_status: FlightStatus;
+  /** Booking is open only on the day of the flight, until departure. */
+  bookable: boolean;
+  opens_at: string;
   duration_minutes: number;
   availability: Record<CabinClass, number>;
 }
@@ -157,6 +163,7 @@ export interface DaySummary {
   date: string; // YYYY-MM-DD (UTC)
   hasFlights: boolean;
   soldOut: boolean;
+  notOpen: boolean;
   fromRobux: number | null;
 }
 

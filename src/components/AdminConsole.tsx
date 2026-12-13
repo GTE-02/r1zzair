@@ -3,6 +3,7 @@ import { useCallback, useState } from "react";
 import { api } from "@/lib/client";
 import { fmtDateShort, fmtTime } from "@/lib/format";
 import type { CabinClass, CheckInLog, FlightStatus, FlightView, Pass, TicketWithFlight, Voucher } from "@/lib/types";
+import { ScheduleImport } from "./ScheduleImport";
 import { Logo } from "./Shell";
 import { Alert } from "./ui";
 
@@ -20,7 +21,7 @@ export function AdminConsole() {
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [tab, setTab] = useState<"flights" | "passes" | "bookings" | "points" | "vouchers" | "checkin">("flights");
+  const [tab, setTab] = useState<"flights" | "import" | "passes" | "bookings" | "points" | "vouchers" | "checkin">("flights");
   const [passEdits, setPassEdits] = useState<Record<string, { id: string; price: string; monthly: string }>>({});
   const [form, setForm] = useState({ code: "", max_cabin: "business" as CabinClass, max_uses: 1 });
   const [grant, setGrant] = useState({ robloxUserId: "", delta: "", reason: "" });
@@ -90,8 +91,8 @@ export function AdminConsole() {
         {error && <Alert kind="err">{error}</Alert>}
         {notice && <Alert kind="ok">{notice}</Alert>}
         <div className="tabs">
-          {(["flights", "passes", "bookings", "points", "vouchers", "checkin"] as const).map((t) => (
-            <button key={t} className={`tab${tab === t ? " sel" : ""}`} onClick={() => setTab(t)}>{t === "checkin" ? "Check-in log" : t[0].toUpperCase() + t.slice(1)}</button>
+          {(["flights", "import", "passes", "bookings", "points", "vouchers", "checkin"] as const).map((t) => (
+            <button key={t} className={`tab${tab === t ? " sel" : ""}`} onClick={() => setTab(t)}>{t === "checkin" ? "Check-in log" : t === "import" ? "Import schedule" : t[0].toUpperCase() + t.slice(1)}</button>
           ))}
         </div>
 
@@ -116,9 +117,11 @@ export function AdminConsole() {
                 ))}
               </tbody>
             </table>
-            <p className="fine mt-12">Statuses follow the clock automatically (boarding 45 min before departure). Use this table to force Boarding, Departed or Cancelled. New flights appear daily from the route schedule.</p>
+            <p className="fine mt-12">Statuses follow the clock automatically (boarding 45 min before departure). Use this table to force Boarding, Departed or Cancelled. Add flights with the Import schedule tab. Flights can only be booked on the day they operate.</p>
           </div>
         )}
+
+        {tab === "import" && <ScheduleImport passcode={pass} onImported={() => void load()} />}
 
         {tab === "passes" && (
           <div className="panel scroll-x">

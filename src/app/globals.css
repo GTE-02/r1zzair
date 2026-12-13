@@ -419,3 +419,4 @@ h1, h2, h3, h4, p { margin: 0; }
 .pass-card .fine { color: rgba(255,255,255,0.7); }
 .pass-card .chip.dark { white-space: nowrap; flex: none; }
 .promo-card.a .photo { background-position: center bottom; }
+.admin .table td { padding: 6px 6px; } .admin .input { padding: 8px 9px; font-size: 13px; }

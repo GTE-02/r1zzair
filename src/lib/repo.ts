@@ -65,9 +65,18 @@ async function availabilityFor(ids: string[]): Promise<Map<string, Record<CabinC
 }
 
 export function toView(f: Flight, availability?: Record<CabinClass, number>): FlightView {
+  const status = effectiveStatus(f);
+  const depMs = new Date(f.departure_time).getTime();
+  // Booking opens on the day of the flight (00:00 in the schedule's zone, stored per flight),
+  // or 00:00 UTC of the departure day when no opening time is stored.
+  const opens = f.booking_opens_at
+    ? new Date(f.booking_opens_at)
+    : new Date(`${new Date(f.departure_time).toISOString().slice(0, 10)}T00:00:00.000Z`);
   return {
     ...f,
-    effective_status: effectiveStatus(f),
+    effective_status: status,
+    bookable: Date.now() >= opens.getTime() && depMs > Date.now() && status !== "cancelled" && status !== "departed",
+    opens_at: opens.toISOString(),
     duration_minutes: Math.round((new Date(f.arrival_time).getTime() - new Date(f.departure_time).getTime()) / 60000),
     availability: availability ?? { first: 0, business: 0, premium_economy: 0, economy: 0 },
   };
@@ -75,9 +84,11 @@ export function toView(f: Flight, availability?: Record<CabinClass, number>): Fl
 
 export async function listAirports(): Promise<Airport[]> {
   const { data, error } = await sb()
-    .from("route_templates")
+    .from("flights")
     .select("origin_code, origin_city, destination_code, destination_city")
-    .eq("active", true);
+    .gte("departure_time", new Date(Date.now() - 12 * 3600 * 1000).toISOString())
+    .neq("status", "cancelled")
+    .limit(2000);
   if (error) throw new Error(error.message);
   const seen = new Map<string, string>();
   for (const r of data ?? []) {
@@ -129,6 +140,7 @@ export async function searchFlights(params: {
       date,
       hasFlights: open.length > 0,
       soldOut: open.length > 0 && fromRobux === null,
+      notOpen: open.length > 0 && open.every((v) => !v.bookable),
       fromRobux,
     });
   }
