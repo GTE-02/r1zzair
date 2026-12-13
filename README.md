@@ -5,7 +5,8 @@ The R1zz Air website and in-game system for Roblox: flight search and booking, a
 **Stack:** Next.js (App Router) + TypeScript + Supabase (Postgres) + Roblox Luau.
 
 ## What it does
-- **Search & book** one-way flights on a rolling 45-day schedule (10 routes, generated automatically). All times are UTC.
+- **Flight schedule:** staff upload the schedule PDF in `/admin` -> Import schedule. The importer reads only date, flight number, route, times and aircraft (never crew or hosts), lets you review and fix each row, then saves the flights. All times on the site are UTC.
+- **Day-of booking:** a flight can only be booked on the day it operates (from 00:00 on that day in the schedule's time zone until departure). Future flights are visible but show "Opens that day".
 - **Sign in with Roblox**, no password: you prove it's you by pasting a one-time code into your Roblox *About* section.
 - **Cabins:** Economy (free), Premium Economy, Business and First. Paid cabins are **permanent Game Passes** (buy once, fly that cabin for life), or pay with R1zz Points, or a staff voucher.
 - **Investor / Investor Lite** memberships: monthly R1zz Points (claimed once a month) and lounge access in the game.
@@ -16,7 +17,7 @@ The R1zz Air website and in-game system for Roblox: flight search and booking, a
 
 ## Set up
 1. `npm install`
-2. Supabase SQL Editor: run, in order, `supabase/migrations/001_init.sql`, `002_hardening.sql`, `002b_miles_baseline.sql`, `003_r1zz_v2.sql`, `004_passes_premium_economy.sql`.
+2. Supabase SQL Editor: run, in order, `supabase/migrations/001_init.sql`, `002_hardening.sql`, `002b_miles_baseline.sql`, `003_r1zz_v2.sql`, `004_passes_premium_economy.sql`, `005_schedule_import_day_of_booking.sql`.
 3. `cp .env.example .env.local` and fill it in.
 4. `npm run dev` then open http://localhost:3000
 5. Roblox: follow [`roblox/README_ROBLOX_SETUP.md`](./roblox/README_ROBLOX_SETUP.md).

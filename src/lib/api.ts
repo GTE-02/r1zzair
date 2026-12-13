@@ -15,6 +15,8 @@ const KNOWN: Record<string, [number, string]> = {
   ALREADY_CHECKED_IN: [409, "You've already checked in, so this booking can't be cancelled."],
   NOT_CHANGEABLE: [409, "This booking can't be changed any more."],
   BAD_CABIN: [400, "Unknown cabin class."],
+  BOOKING_NOT_OPEN: [409, "Booking for this flight opens on the day of the flight."],
+  CABIN_UNAVAILABLE: [409, "That cabin isn't offered on this flight."],
 };
 
 export class ApiError extends Error {

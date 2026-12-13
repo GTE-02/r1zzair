@@ -169,7 +169,7 @@ export function Home() {
               <div className="search-fields">
                 <Airports list={airports} value={from} onPick={setFrom} placeholder="From" label="Departure airport" icon={<IconTakeoff size={20} />} exclude={to} />
                 <Airports list={airports} value={to} onPick={setTo} placeholder="To" label="Arrival airport" icon={<IconLanding size={20} />} exclude={from} />
-                <DatePicker value={date} onPick={setDate} min={today} max={addDays(today, 45)} />
+                <DatePicker value={date} onPick={setDate} min={today} max={addDays(today, 150)} />
                 <button className="btn-search" onClick={search}><IconSearch size={20} /> Search Flights</button>
               </div>
               {error && <div style={{ padding: "0 28px 18px" }}><Alert kind="err">{error}</Alert></div>}
