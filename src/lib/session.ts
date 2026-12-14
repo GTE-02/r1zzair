@@ -2,7 +2,8 @@ import crypto from "crypto";
 import { cookies } from "next/headers";
 import type { LinkedSession } from "./types";
 
-const COOKIE_NAME = "r1zz_session";
+export const SESSION_COOKIE = "r1zz_session";
+const COOKIE_NAME = SESSION_COOKIE;
 const DEFAULT_TTL_MS = 3 * 24 * 60 * 60 * 1000; // 3 days
 const REMEMBER_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days ("Remember me")
 
@@ -50,6 +51,44 @@ export function decodeSessionToken(token: string): LinkedSession | null {
   } catch {
     return null;
   }
+}
+
+/** Signed, expiring blob for short-lived cookies (used by the Roblox sign-in handshake). */
+export function sealJson(data: unknown, ttlMs: number): string {
+  const encoded = Buffer.from(JSON.stringify({ d: data, exp: Date.now() + ttlMs }), "utf8").toString("base64url");
+  return `${encoded}.${sign(encoded)}`;
+}
+
+export function openJson<T>(token: string | undefined): T | null {
+  if (!token) return null;
+  const parts = token.split(".");
+  if (parts.length !== 2) return null;
+  const [encoded, sig] = parts;
+  const expected = sign(encoded);
+  if (sig.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as { d: T; exp: number };
+    if (typeof parsed.exp !== "number" || parsed.exp < Date.now()) return null;
+    return parsed.d;
+  } catch {
+    return null;
+  }
+}
+
+/** The session cookie as name/value/options, so a redirect response can carry it. */
+export function buildSessionCookie(session: LinkedSession, remember = false) {
+  const ttl = remember ? REMEMBER_TTL_MS : DEFAULT_TTL_MS;
+  return {
+    name: COOKIE_NAME,
+    value: encodeSessionToken(session, ttl),
+    options: {
+      httpOnly: true,
+      sameSite: "lax" as const,
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: ttl / 1000,
+    },
+  };
 }
 
 export async function getLinkedSession(): Promise<LinkedSession | null> {

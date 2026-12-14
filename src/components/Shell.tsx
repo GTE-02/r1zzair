@@ -102,7 +102,7 @@ export function Footer() {
           </div>
           <div>
             <h4>Legal information</h4>
-            <ul><li>Terms and conditions</li><li>Privacy Policy</li><li>Accessibility Plan</li><li>Legal information</li></ul>
+            <ul><li><Link href="/terms">Terms and conditions</Link></li><li><Link href="/privacy">Privacy Policy</Link></li><li>Accessibility Plan</li><li>Legal information</li></ul>
           </div>
           <div>
             <h4>Other services</h4>

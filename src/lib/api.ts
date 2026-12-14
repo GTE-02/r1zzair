@@ -41,6 +41,10 @@ export function fail(err: unknown) {
   for (const [key, [status, text]] of Object.entries(KNOWN)) {
     if (message.includes(key)) return NextResponse.json({ error: text, code: key }, { status });
   }
+  if (/is not configured|is missing/i.test(message)) {
+    console.error("[r1zz] server configuration problem:", message);
+    return NextResponse.json({ error: `Server setup problem: ${message}`, code: "CONFIG" }, { status: 503 });
+  }
   console.error("[r1zz] unexpected error:", message);
   return NextResponse.json({ error: "Something went wrong on our side. Please try again." }, { status: 500 });
 }
