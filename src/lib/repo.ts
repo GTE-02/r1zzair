@@ -632,3 +632,23 @@ export async function markRobloxLinkVerified(robloxUserId: number): Promise<Robl
   if (error) throw new Error(error.message);
   return (data as RobloxLink) ?? null;
 }
+
+/** Sign-in with Roblox (OAuth): Roblox itself proved who this is, so the link is verified. */
+export async function upsertVerifiedRobloxLink(p: {
+  roblox_user_id: number;
+  username: string;
+  display_name: string;
+  avatar_url: string | null;
+}): Promise<RobloxLink> {
+  const now = new Date().toISOString();
+  const { data, error } = await sb()
+    .from("roblox_links")
+    .upsert(
+      { ...p, verification_code: "OAUTH", verified: true, verified_at: now, updated_at: now },
+      { onConflict: "roblox_user_id" }
+    )
+    .select("*")
+    .single();
+  if (error) throw new Error(error.message);
+  return data as RobloxLink;
+}

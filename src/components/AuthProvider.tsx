@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import type { ReactNode } from "react";
 import { api } from "@/lib/client";
 import type { Account, LinkedSession } from "@/lib/types";
-import { IconCheckCircle, IconCopy, IconLoader, IconStar, IconUser } from "./Icons";
+import { IconLoader, IconStar, IconUser } from "./Icons";
 import { Alert, Modal } from "./ui";
 
 interface Ctx {
@@ -37,7 +37,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [account, setAccount] = useState<Account | null>(null);
   const [ready, setReady] = useState(false);
   const [flags, setFlags] = useState({ quickLink: false, sandboxPayment: false });
-  const [modal, setModal] = useState<{ open: boolean; onDone?: () => void }>({ open: false });
+  const [modal, setModal] = useState<{ open: boolean; onDone?: () => void; error?: string }>({ open: false });
 
   const refresh = useCallback(async () => {
     try {
@@ -53,6 +53,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => { void refresh(); }, [refresh]);
+
+  // Back from Roblox with a problem: show it in the sign-in window
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const reason = url.searchParams.get("auth_error");
+    if (!reason) return;
+    url.searchParams.delete("auth_error");
+    window.history.replaceState({}, "", url.pathname + (url.search ? url.search : "") + url.hash);
+    setModal({ open: true, error: AUTH_ERRORS[reason] ?? "Sign in didn't finish. Please try again." });
+  }, []);
 
   const signOut = useCallback(async () => {
     await api("/api/auth/logout", { method: "POST" });
@@ -76,6 +86,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       {modal.open && (
         <SignInModal
           quickLink={flags.quickLink}
+          initialError={modal.error ?? ""}
           onClose={() => setModal({ open: false })}
           onSuccess={async () => {
             await refresh();
@@ -89,49 +100,42 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 }
 
-interface Looked { robloxUserId: number; username: string; displayName: string; avatarUrl: string | null; verificationCode: string }
+const AUTH_ERRORS: Record<string, string> = {
+  not_configured: "Sign in with Roblox isn't set up on this site yet. Please tell R1zz Air staff.",
+  setup: "Sign in isn't available right now. Please try again in a moment.",
+  denied: "You cancelled the Roblox sign-in. You can try again whenever you like.",
+  state: "That sign-in link expired. Please try again.",
+  token: "Roblox didn't accept the sign-in. Please try again.",
+  roblox: "Roblox reported a problem. Please try again.",
+  rate: "Too many attempts. Please wait a few minutes and try again.",
+};
 
-function SignInModal({ quickLink, onClose, onSuccess }: { quickLink: boolean; onClose: () => void; onSuccess: () => void }) {
-  const [username, setUsername] = useState("");
-  const [user, setUser] = useState<Looked | null>(null);
-  const [remember, setRemember] = useState(true);
+function SignInModal({ quickLink, initialError, onClose, onSuccess }: {
+  quickLink: boolean; initialError: string; onClose: () => void; onSuccess: () => void;
+}) {
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [copied, setCopied] = useState(false);
+  const [error, setError] = useState(initialError);
+  const [devOpen, setDevOpen] = useState(false);
+  const [username, setUsername] = useState("");
 
-  async function lookup() {
-    setError("");
+  function goToRoblox() {
     setBusy(true);
-    try {
-      const res = await api<{ user: Looked }>("/api/roblox/lookup", { method: "POST", json: { username } });
-      setUser(res.user);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
+    const here = window.location.pathname + window.location.search;
+    window.location.href = `/api/auth/roblox/start?returnTo=${encodeURIComponent(here)}`;
   }
 
-  async function verify(mode: "bio" | "quick") {
-    if (!user) return;
+  // Local testing only (hidden on the live site): skips Roblox entirely.
+  async function devSignIn() {
     setError("");
     setBusy(true);
     try {
-      await api("/api/roblox/verify", { method: "POST", json: { robloxUserId: user.robloxUserId, mode, remember } });
+      const res = await api<{ user: { robloxUserId: number } }>("/api/roblox/lookup", { method: "POST", json: { username } });
+      await api("/api/roblox/verify", { method: "POST", json: { robloxUserId: res.user.robloxUserId, mode: "quick", remember: true } });
       onSuccess();
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);
     }
-  }
-
-  async function copy() {
-    if (!user) return;
-    try {
-      await navigator.clipboard.writeText(user.verificationCode);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch { /* clipboard unavailable */ }
   }
 
   return (
@@ -145,62 +149,29 @@ function SignInModal({ quickLink, onClose, onSuccess }: { quickLink: boolean; on
         </div>
       </div>
 
-      {!user ? (
-        <>
-          <label className="label" htmlFor="rb-user">Roblox username</label>
-          <div className="row gap-8">
-            <span className="icon-circle sm"><IconUser size={16} /></span>
-            <input id="rb-user" className="input" placeholder="Your Roblox username" value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter" && username.trim().length >= 3) void lookup(); }} />
-          </div>
-          <p className="hint">We never ask for your Roblox password. You&apos;ll prove it&apos;s you with a one-time code in your profile.</p>
-          {error && <Alert kind="err">{error}</Alert>}
-          <label className="check-row" style={{ marginTop: 14 }}>
-            <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
-            Remember me on this device
-          </label>
-          <button className="btn btn-primary btn-block mt-16" disabled={busy || username.trim().length < 3} onClick={lookup}>
-            {busy ? <IconLoader size={18} /> : null} Continue
+      {error && <Alert kind="err">{error}</Alert>}
+
+      <button className="btn btn-primary btn-block" style={{ padding: 16 }} disabled={busy} onClick={goToRoblox}>
+        {busy ? <IconLoader size={18} /> : <IconUser size={18} />} Continue with Roblox
+      </button>
+      <p className="center hint mt-12">
+        You&apos;ll sign in on roblox.com and approve sharing your username and avatar. We never see your password.
+      </p>
+      <p className="center hint">New here? Signing in creates your R1zz Points account automatically.</p>
+      <p className="center hint"><a className="btn-link" href="/privacy">Privacy</a> · <a className="btn-link" href="/terms">Terms</a></p>
+
+      {quickLink && (
+        <div className="mt-16">
+          <button className="btn-link" style={{ fontSize: 12 }} onClick={() => setDevOpen((v) => !v)}>
+            {devOpen ? "Hide" : "Show"} developer test sign-in
           </button>
-          <p className="center hint mt-12">New to R1zz Points? Just enter your username, you&apos;ll join automatically.</p>
-        </>
-      ) : (
-        <>
-          <div className="row gap-12">
-            {user.avatarUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={user.avatarUrl} alt="" width={48} height={48} style={{ borderRadius: "50%" }} />
-            ) : (
-              <span className="icon-circle"><IconUser /></span>
-            )}
-            <div>
-              <strong>{user.displayName}</strong>
-              <div className="muted" style={{ fontSize: 12 }}>@{user.username}</div>
+          {devOpen && (
+            <div className="row gap-8 mt-8">
+              <input className="input" placeholder="Any Roblox username" value={username} onChange={(e) => setUsername(e.target.value)} />
+              <button className="btn btn-outline" disabled={busy || username.trim().length < 3} onClick={devSignIn}>Go</button>
             </div>
-            <button className="btn-link" style={{ marginLeft: "auto", fontSize: 12 }} onClick={() => { setUser(null); setError(""); }}>Not you?</button>
-          </div>
-          <ol className="steps-list">
-            <li>Copy your one-time code:</li>
-          </ol>
-          <div className="code-box">{user.verificationCode}</div>
-          <button className="btn btn-outline btn-sm btn-block" onClick={copy}>
-            {copied ? <IconCheckCircle size={16} /> : <IconCopy size={16} />} {copied ? "Copied" : "Copy code"}
-          </button>
-          <ol className="steps-list" start={2}>
-            <li>Open your Roblox profile → <b>Edit</b> → paste the code anywhere in <b>About</b> → Save.</li>
-            <li>Come back here and press Verify.</li>
-          </ol>
-          {error && <Alert kind="err">{error}</Alert>}
-          <button className="btn btn-primary btn-block" disabled={busy} onClick={() => verify("bio")}>
-            {busy ? <IconLoader size={18} /> : null} Verify and sign in
-          </button>
-          {quickLink && (
-            <button className="btn btn-outline btn-block mt-8" disabled={busy} onClick={() => verify("quick")}>
-              Skip verification (test mode)
-            </button>
           )}
-        </>
+        </div>
       )}
     </Modal>
   );

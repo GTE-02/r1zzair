@@ -10,7 +10,7 @@ export const metadata: Metadata = {
   description: "Book R1zz Air flights, earn R1zz Points and check in at the gate in the R1zz Air Roblox game.",
 };
 
-export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#1f0053" };
+export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#1f0053", colorScheme: "light" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

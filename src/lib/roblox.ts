@@ -61,3 +61,14 @@ export async function checkRobloxGamePassOwnership(userId: number, gamePassId: n
   const text = (await res.text()).trim().toLowerCase();
   return text === "true";
 }
+
+export async function fetchAvatarUrl(userId: number): Promise<string | null> {
+  try {
+    const thumbs = await robloxJson<{ data?: { imageUrl?: string }[] }>(
+      `https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds=${userId}&size=150x150&format=Png&isCircular=false`
+    );
+    return thumbs.data?.[0]?.imageUrl ?? null;
+  } catch {
+    return null;
+  }
+}
