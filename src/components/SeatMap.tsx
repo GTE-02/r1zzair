@@ -19,7 +19,7 @@ export function SeatMap({ flightId, cabin, current, onPick }: {
   }, [flightId, cabin]);
 
   if (error) return <Alert kind="err">{error}</Alert>;
-  if (!seats) return <Loader text="Loading seats..." />;
+  if (!seats) return <Loader inline text="Loading seats..." />;
 
   const rows = new Map<string, { seat: string; taken: boolean }[]>();
   for (const s of seats) {

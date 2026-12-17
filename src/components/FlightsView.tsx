@@ -9,7 +9,7 @@ import {
   IconArrowRight, IconChevronDown, IconChevronUp, IconInfo, IconPlane, IconSeat, IconShield,
 } from "./Icons";
 import { TripStrip } from "./Shell";
-import { Alert, Loader, StatusChip } from "./ui";
+import { Alert, PageLoader, StatusChip } from "./ui";
 
 const price = (f: FlightView, c: CabinClass) => (c === "first" ? f.first_price_robux : c === "business" ? f.business_price_robux : c === "premium_economy" ? f.premium_economy_price_robux : f.economy_price_robux);
 const milesPrice = (f: FlightView, c: CabinClass) => (c === "first" ? f.first_miles_price : c === "business" ? f.business_miles_price : c === "premium_economy" ? f.premium_economy_miles_price : f.economy_miles_price);
@@ -28,6 +28,13 @@ export function FlightsView() {
   const [cabinFor, setCabinFor] = useState<Record<string, CabinClass>>({});
   const [showCabin, setShowCabin] = useState<CabinClass>("economy");
   const [sort, setSort] = useState<"time" | "price">("time");
+  const [minShown, setMinShown] = useState(false);
+
+  useEffect(() => {
+    setMinShown(false);
+    const t = setTimeout(() => setMinShown(true), 1200);
+    return () => clearTimeout(t);
+  }, [from, to, date]);
 
   useEffect(() => {
     if (!from || !to || !date) { router.replace("/"); return; }
@@ -57,6 +64,7 @@ export function FlightsView() {
 
   return (
     <>
+      <PageLoader active={(!data && !error) || !minShown} />
       <TripStrip>
         <span className="arrow">{from} <IconArrowRight size={16} /> {to}</span>
         <span>{date ? fmtDayChip(date) : ""} · One way</span>
@@ -105,7 +113,6 @@ export function FlightsView() {
         </div>
 
         {error && <Alert kind="err">{error}</Alert>}
-        {!data && !error && <Loader />}
         {data && flights.length === 0 && (
           <div className="empty">
             <IconPlane size={48} />
