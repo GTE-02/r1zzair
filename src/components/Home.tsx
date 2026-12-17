@@ -9,7 +9,7 @@ import {
   IconArrowRight, IconCalendar, IconCard, IconChevronDown, IconChevronLeft, IconChevronRight, IconGrid,
   IconLanding, IconPlane, IconPlus, IconSearch, IconSwap, IconTakeoff, IconUser,
 } from "./Icons";
-import { Alert } from "./ui";
+import { Alert, PageLoader } from "./ui";
 
 function Airports({ list, value, onPick, placeholder, label, icon, exclude }: {
   list: Airport[]; value: string; onPick: (code: string) => void; placeholder: string; label: string;
@@ -127,6 +127,7 @@ export function Home() {
   const [date, setDate] = useState("");
   const [miles, setMiles] = useState(false);
   const [error, setError] = useState("");
+  const [searching, setSearching] = useState(false);
   const today = useMemo(() => isoDate(new Date()), []);
 
   useEffect(() => {
@@ -144,11 +145,13 @@ export function Home() {
     if (from === to) return setError("Departure and arrival airports must be different.");
     if (!date) return setError("Pick a departure date.");
     writeDraft({ from, to, date, miles });
+    setSearching(true);
     router.push(`/flights?from=${from}&to=${to}&date=${date}${miles ? "&miles=1" : ""}`);
   }
 
   return (
     <>
+      <PageLoader active={searching} />
       <section className="hero">
         <div className="container">
           <h1>Where do you want to fly?</h1>
